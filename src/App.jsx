@@ -166,8 +166,9 @@ export default function App() {
           model: "claude-sonnet-4-6",
           max_tokens: 8000,
           system: SYSTEM_PROMPT,
+          thinking: { type: "disabled" },
           output_config: {
-            effort: "medium",
+            effort: "low",
             format: { type: "json_schema", schema: REPORT_SCHEMA },
           },
           messages: [{role: "user", content: [
