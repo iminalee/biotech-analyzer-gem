@@ -114,23 +114,19 @@ export default function App() {
     setLoading(true); setError(null); setReport(null);
     try {
       const b64 = await toBase64(file);
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
+ const res = await fetch("/api/analyze", {
   method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-    "x-api-key": import.meta.env.VITE_ANTHROPIC_API_KEY,
-    "anthropic-version": "2023-06-01",
-  },
+  headers: { "Content-Type": "application/json" },
   body: JSON.stringify({
-          model:"claude-sonnet-4-20250514",
-          max_tokens:8000,
-          system:SYSTEM_PROMPT,
-          messages:[{role:"user",content:[
-            {type:"document",source:{type:"base64",media_type:"application/pdf",data:b64}},
-            {type:"text",text:"위 IR 덱을 분석하여 지정된 JSON 형식으로만 응답하세요."}
-          ]}]
-        })
-      });
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 8000,
+    system: SYSTEM_PROMPT,
+    messages: [{role: "user", content: [
+      {type: "document", source: {type: "base64", media_type: "application/pdf", data: b64}},
+      {type: "text", text: "위 IR 덱을 분석하여 지정된 JSON 형식으로만 응답하세요."}
+    ]}]
+  })
+});
       const data = await res.json();
       if (data.error) { setError(`API 오류: ${data.error.message}`); return; }
       const txt = data.content?.find(b=>b.type==="text")?.text||"";
