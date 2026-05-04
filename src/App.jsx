@@ -16,27 +16,76 @@ Stage criteria for biotech IR decks:
 - Pre-IPO: Phase 3 or commercial stage, near-revenue or revenue, full C-suite, S-1 ready financials.
 `;
 
-const SYSTEM_PROMPT = `You are a senior biotech venture capital analyst. Analyze the IR deck and return ONLY valid JSON. No markdown, no backticks, no explanation.
-${STAGE_CRITERIA}
-Detect funding stage from deck content. If ambiguous between two stages, set stage_confidence to "low".
+const STAGES = ["Seed","Pre-A","Series A","Series B","Series C","Pre-IPO"];
+const READINESS = ["Not Ready","Seed Ready","Pre-A Ready","Series A Ready","Series B Ready","Series C Ready","Pre-IPO Ready"];
+const SECTION_STATUS = ["strong","moderate","weak","missing"];
 
-JSON:
-{
-  "detected_stage":"<Seed|Pre-A|Series A|Series B|Series C|Pre-IPO>",
-  "stage_confidence":"<high|low>",
-  "ambiguous_stages":["<s1>","<s2>"] or null,
-  "stage_rationale":"<Korean, max 30 words>",
-  "stage_criteria_met":["<Korean>","<Korean>"],
-  "stage_criteria_missing":["<Korean>","<Korean>"],
-  "overall_score":<0-100>,
-  "overall_summary":"<Korean, 2-3 sentences>",
-  "vc_readiness":"<Not Ready|Seed Ready|Pre-A Ready|Series A Ready|Series B Ready|Series C Ready|Pre-IPO Ready>",
-  "sections":[{"name":"<English>","score":<0-100>,"status":"<strong|moderate|weak|missing>","strength":"<Korean max 20 words>","weakness":"<Korean max 20 words>","investor_question":"<Korean max 20 words>"}],
-  "top_priorities":["<Korean>","<Korean>","<Korean>"],
-  "biotech_specific_risks":["<Korean>","<Korean>","<Korean>"],
-  "dual_perspective": null or {"stage_a":"<name>","stage_a_score":<0-100>,"stage_a_verdict":"<Korean>","stage_a_gaps":["<Korean>","<Korean>"],"stage_b":"<name>","stage_b_score":<0-100>,"stage_b_verdict":"<Korean>","stage_b_gaps":["<Korean>","<Korean>"]}
-}
-Sections: ${SECTIONS.join(", ")}`;
+const SYSTEM_PROMPT = `You are a senior biotech venture capital analyst. Analyze the IR deck and emit a structured assessment in the configured output format.
+${STAGE_CRITERIA}
+Detect funding stage from deck content. If ambiguous between two stages, set stage_confidence to "low" and populate ambiguous_stages.
+
+Field guidance:
+- All scores are 0-100 integers.
+- Section status: "strong" | "moderate" | "weak" | "missing".
+- Korean text fields: stage_rationale max 30 words; section strength/weakness/investor_question max 20 words; overall_summary 2-3 sentences.
+- dual_perspective: provide when stage_confidence is "low", otherwise null.
+
+Sections to evaluate (use these English names verbatim): ${SECTIONS.join(", ")}`;
+
+const SECTION_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["name","score","status","strength","weakness","investor_question"],
+  properties: {
+    name: {type: "string", enum: SECTIONS},
+    score: {type: "integer"},
+    status: {type: "string", enum: SECTION_STATUS},
+    strength: {type: "string"},
+    weakness: {type: "string"},
+    investor_question: {type: "string"},
+  },
+};
+
+const DUAL_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["stage_a","stage_a_score","stage_a_verdict","stage_a_gaps","stage_b","stage_b_score","stage_b_verdict","stage_b_gaps"],
+  properties: {
+    stage_a: {type: "string", enum: STAGES},
+    stage_a_score: {type: "integer"},
+    stage_a_verdict: {type: "string"},
+    stage_a_gaps: {type: "array", items: {type: "string"}},
+    stage_b: {type: "string", enum: STAGES},
+    stage_b_score: {type: "integer"},
+    stage_b_verdict: {type: "string"},
+    stage_b_gaps: {type: "array", items: {type: "string"}},
+  },
+};
+
+const REPORT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "detected_stage","stage_confidence","ambiguous_stages","stage_rationale",
+    "stage_criteria_met","stage_criteria_missing","overall_score","overall_summary",
+    "vc_readiness","sections","top_priorities","biotech_specific_risks","dual_perspective",
+  ],
+  properties: {
+    detected_stage: {type: "string", enum: STAGES},
+    stage_confidence: {type: "string", enum: ["high","low"]},
+    ambiguous_stages: {anyOf: [{type: "null"}, {type: "array", items: {type: "string", enum: STAGES}}]},
+    stage_rationale: {type: "string"},
+    stage_criteria_met: {type: "array", items: {type: "string"}},
+    stage_criteria_missing: {type: "array", items: {type: "string"}},
+    overall_score: {type: "integer"},
+    overall_summary: {type: "string"},
+    vc_readiness: {type: "string", enum: READINESS},
+    sections: {type: "array", items: SECTION_SCHEMA},
+    top_priorities: {type: "array", items: {type: "string"}},
+    biotech_specific_risks: {type: "array", items: {type: "string"}},
+    dual_perspective: {anyOf: [{type: "null"}, DUAL_SCHEMA]},
+  },
+};
 
 const STATUS = {
   strong:  {label:"강점",    color:"#16a34a",bg:"#f0fdf4",border:"#bbf7d0",dot:"#22c55e"},
@@ -61,12 +110,6 @@ const READINESS_COLOR = {
   "Series C Ready":{color:"#d97706",bg:"#fffbeb",border:"#fde68a"},
   "Pre-IPO Ready": {color:"#dc2626",bg:"#fef2f2",border:"#fecaca"},
 };
-
-function extractJson(text) {
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("JSON not found");
-  return JSON.parse(m[0]);
-}
 
 function ScoreCircle({score}) {
   const r=28,c=2*Math.PI*r,offset=c-(score/100)*c;
@@ -114,23 +157,30 @@ export default function App() {
     setLoading(true); setError(null); setReport(null);
     try {
       const b64 = await toBase64(file);
- const res = await fetch("/api/analyze", {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    model: "claude-sonnet-4-6",
-    max_tokens: 8000,
-    system: SYSTEM_PROMPT,
-    messages: [{role: "user", content: [
-      {type: "document", source: {type: "base64", media_type: "application/pdf", data: b64}},
-      {type: "text", text: "위 IR 덱을 분석하여 지정된 JSON 형식으로만 응답하세요."}
-    ]}]
-  })
-});
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 8000,
+          system: SYSTEM_PROMPT,
+          output_config: {
+            effort: "medium",
+            format: { type: "json_schema", schema: REPORT_SCHEMA },
+          },
+          messages: [{role: "user", content: [
+            {type: "document", source: {type: "base64", media_type: "application/pdf", data: b64}},
+            {type: "text", text: "위 IR 덱을 분석하세요."},
+          ]}],
+        }),
+      });
       const data = await res.json();
       if (data.error) { setError(`API 오류: ${data.error.message}`); return; }
+      if (data.stop_reason === "refusal") { setError("분석 거부됨: 안전 정책상 분석할 수 없는 콘텐츠가 포함되어 있습니다."); return; }
+      if (data.stop_reason === "max_tokens") { setError("응답이 잘렸습니다. PDF가 너무 크거나 분석이 지나치게 상세할 수 있습니다."); return; }
+      if (data.stop_reason === "model_context_window_exceeded") { setError("PDF가 모델의 컨텍스트 한도를 초과했습니다. 더 작은 PDF로 분할해주세요."); return; }
       const txt = data.content?.find(b=>b.type==="text")?.text||"";
-      setReport(extractJson(txt));
+      setReport(JSON.parse(txt));
     } catch(e) {
       setError(`분석 실패: ${e.message}`);
     } finally { setLoading(false); }
