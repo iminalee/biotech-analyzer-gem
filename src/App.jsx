@@ -114,10 +114,14 @@ export default function App() {
     setLoading(true); setError(null); setReport(null);
     try {
       const b64 = await toBase64(file);
-      const res = await fetch("/api/analyze", {
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-api-key": import.meta.env.VITE_ANTHROPIC_API_KEY,
+    "anthropic-version": "2023-06-01",
+  },
+  body: JSON.stringify({
           model:"claude-sonnet-4-20250514",
           max_tokens:8000,
           system:SYSTEM_PROMPT,
