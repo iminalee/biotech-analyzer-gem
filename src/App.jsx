@@ -141,7 +141,7 @@ export default function App() {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [drag, setDrag] = useState(false);
-  const [expanded, setExpanded] = useState(-1);
+  const [expanded, setExpanded] = useState(() => new Set());
   const fileRef = useRef();
   const reportRef = useRef();
 
@@ -366,14 +366,20 @@ export default function App() {
   };
   const onDrop = e => { e.preventDefault(); setDrag(false); onFileSelect(e.dataTransfer.files[0]); };
   const onSelect = e => onFileSelect(e.target.files[0]);
-  const reset = () => { setFile(null); setReport(null); setError(null); setExpanded(-1); };
+  const reset = () => { setFile(null); setReport(null); setError(null); setExpanded(new Set()); };
 
   const stageC = report ? (STAGE_COLOR[report.detected_stage]||STAGE_COLOR["Seed"]) : null;
   const rdC = report ? (READINESS_COLOR[report.vc_readiness]||READINESS_COLOR["Not Ready"]) : null;
 
   return (
     <div style={{fontFamily:"'Inter',-apple-system,sans-serif",background:"#f8fafc",minHeight:"100vh",color:"#111827"}}>
-      <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+      <style>{`
+        @keyframes spin{to{transform:rotate(360deg)}}
+        @media print {
+          .section-detail { display: block !important; page-break-inside: avoid; }
+          .section-toggle-icon { display: none !important; }
+        }
+      `}</style>
 
       {/* Nav */}
       <div style={{background:"#fff",borderBottom:"1px solid #e5e7eb",padding:"0 24px",display:"flex",alignItems:"center",justifyContent:"space-between",height:56}}>
@@ -561,18 +567,18 @@ export default function App() {
             <div style={{fontSize:11,fontWeight:600,color:"#6b7280",marginBottom:10,textTransform:"uppercase",letterSpacing:"0.05em"}}>섹션별 상세 분석</div>
             {report.sections?.map((s,i)=>{
               const st=STATUS[s.status]||STATUS.weak;
-              const open=expanded===i;
-              return <div key={i} style={{background:"#fff",border:`1px solid ${open?st.border:"#e5e7eb"}`,borderRadius:12,overflow:"hidden",marginBottom:8}}>
-                <button onClick={()=>setExpanded(open?-1:i)}
+              const open=expanded.has(i);
+              return <div key={i} className="section-card" style={{background:"#fff",border:`1px solid ${open?st.border:"#e5e7eb"}`,borderRadius:12,overflow:"hidden",marginBottom:8}}>
+                <button onClick={()=>setExpanded(prev => { const next = new Set(prev); if (next.has(i)) next.delete(i); else next.add(i); return next; })}
                   style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"13px 16px",background:"none",border:"none",cursor:"pointer",textAlign:"left"}}>
                   <span style={{fontSize:11,color:"#9ca3af",width:20}}>{String(i+1).padStart(2,"0")}</span>
                   <div style={{width:7,height:7,borderRadius:"50%",background:st.dot,flexShrink:0}}/>
                   <span style={{flex:1,fontSize:14,fontWeight:500,color:"#111827"}}>{s.name}</span>
                   <span style={{fontSize:14,fontWeight:700,color:st.color}}>{s.score}</span>
                   <span style={{fontSize:11,padding:"2px 8px",borderRadius:10,border:`1px solid ${st.border}`,color:st.color,background:st.bg}}>{st.label}</span>
-                  <span style={{fontSize:11,color:"#9ca3af"}}>{open?"▲":"▼"}</span>
+                  <span className="section-toggle-icon" style={{fontSize:11,color:"#9ca3af"}}>{open?"▲":"▼"}</span>
                 </button>
-                {open && <div style={{padding:"0 16px 16px",borderTop:"1px solid #f3f4f6"}}>
+                <div className="section-detail" style={{display: open ? "block" : "none", padding:"0 16px 16px",borderTop:"1px solid #f3f4f6"}}>
                   <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:10}}>
                     <div style={{background:"#f0fdf4",borderRadius:8,padding:12}}>
                       <div style={{fontSize:11,fontWeight:600,color:"#16a34a",marginBottom:6}}>✓ 강점</div>
@@ -587,7 +593,7 @@ export default function App() {
                     <div style={{fontSize:11,fontWeight:600,color:"#0369a1",marginBottom:4}}>💬 예상 투자자 질문</div>
                     <div style={{fontSize:13,color:"#374151",fontStyle:"italic"}}>{s.investor_question}</div>
                   </div>
-                </div>}
+                </div>
               </div>;
             })}
 
