@@ -16,6 +16,8 @@ Stage criteria for biotech IR decks:
 - Pre-IPO: Phase 3 or commercial stage, near-revenue or revenue, full C-suite, S-1 ready financials.
 `;
 
+const MAX_PDF_BYTES = 3 * 1024 * 1024;
+
 const STAGES = ["Seed","Pre-A","Series A","Series B","Series C","Pre-IPO"];
 const READINESS = ["Not Ready","Seed Ready","Pre-A Ready","Series A Ready","Series B Ready","Series C Ready","Pre-IPO Ready"];
 const SECTION_STATUS = ["strong","moderate","weak","missing"];
@@ -174,6 +176,13 @@ export default function App() {
           ]}],
         }),
       });
+      if (!res.ok) {
+        if (res.status === 413) { setError("PDF가 서버 본문 용량 한도를 초과했습니다. 더 작은 PDF를 사용해주세요."); return; }
+        if (res.status === 504) { setError("분석이 시간 한도를 초과했습니다. 더 작은 PDF로 시도해주세요."); return; }
+        const errText = (await res.text()).slice(0, 300);
+        setError(`서버 오류 (${res.status}): ${errText}`);
+        return;
+      }
       const data = await res.json();
       if (data.error) { setError(`API 오류: ${data.error.message}`); return; }
       if (data.stop_reason === "refusal") { setError("분석 거부됨: 안전 정책상 분석할 수 없는 콘텐츠가 포함되어 있습니다."); return; }
@@ -347,8 +356,12 @@ export default function App() {
   };
 
   const onFileSelect = (f) => {
-    if (f?.type==="application/pdf") { setFile(f); setReport(null); setError(null); }
-    else setError("PDF 파일만 업로드 가능합니다.");
+    if (f?.type !== "application/pdf") { setError("PDF 파일만 업로드 가능합니다."); return; }
+    if (f.size > MAX_PDF_BYTES) {
+      setError(`PDF가 너무 큽니다 (${(f.size/1024/1024).toFixed(1)} MB). 서버 본문 용량 제한으로 ${MAX_PDF_BYTES/1024/1024} MB 이하만 처리 가능합니다.`);
+      return;
+    }
+    setFile(f); setReport(null); setError(null);
   };
   const onDrop = e => { e.preventDefault(); setDrag(false); onFileSelect(e.dataTransfer.files[0]); };
   const onSelect = e => onFileSelect(e.target.files[0]);
@@ -413,7 +426,7 @@ export default function App() {
                 <div>
                   <div style={{fontSize:40,marginBottom:12}}>📄</div>
                   <div style={{fontWeight:600,color:"#374151",marginBottom:4}}>PDF 파일을 드래그해서 올리거나</div>
-                  <div style={{fontSize:13,color:"#9ca3af",marginBottom:16}}>최대 32MB · PDF only</div>
+                  <div style={{fontSize:13,color:"#9ca3af",marginBottom:16}}>최대 {MAX_PDF_BYTES/1024/1024} MB · PDF only</div>
                   <label htmlFor="file-input"
                     style={{display:"inline-block",fontSize:13,color:"#fff",background:"#2563eb",border:"none",borderRadius:8,padding:"8px 20px",cursor:"pointer",fontWeight:600}}>
                     📂 파일 찾기
