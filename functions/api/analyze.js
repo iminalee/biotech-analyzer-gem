@@ -1,46 +1,31 @@
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
-};
+export async function onRequestPost(context) {
+  const body = await context.request.json();
 
-const jsonError = (status, message) =>
-  new Response(JSON.stringify({ error: { message } }), {
-    status,
-    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
-  });
-
-export async function onRequest({ request, env }) {
-  if (request.method === "OPTIONS") {
-    return new Response(null, { status: 200, headers: CORS_HEADERS });
-  }
-
-  if (request.method !== "POST") {
-    return jsonError(405, "Method not allowed");
-  }
-
-  if (!env.ANTHROPIC_API_KEY) {
-    return jsonError(500, "ANTHROPIC_API_KEY not configured");
-  }
-
-  try {
-    const body = await request.text();
-
-    const upstream = await fetch("https://api.anthropic.com/v1/messages", {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key=${context.env.GEMINI_API_KEY}`,
+    {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": env.ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-      },
-      body,
-    });
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }
+  );
 
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
-    });
-  } catch (e) {
-    return jsonError(500, `Proxy error: ${e.message}`);
-  }
+  const data = await response.json();
+  return new Response(JSON.stringify(data), {
+    status: response.status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
+}
+
+export async function onRequestOptions() {
+  return new Response(null, {
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    },
+  });
 }
