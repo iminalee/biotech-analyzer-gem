@@ -16,7 +16,7 @@ Stage criteria for biotech IR decks:
 - Pre-IPO: Phase 3 or commercial stage, near-revenue or revenue, full C-suite, S-1 ready financials.
 `;
 
-const MAX_PDF_BYTES = 3 * 1024 * 1024;
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 const STAGES = ["Seed","Pre-A","Series A","Series B","Series C","Pre-IPO"];
 const READINESS = ["Not Ready","Seed Ready","Pre-A Ready","Series A Ready","Series B Ready","Series C Ready","Pre-IPO Ready"];
